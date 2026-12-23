@@ -1,0 +1,11 @@
+C:\Users\wafi\source\repos\clinic\clincc\bin\Debug\clincc.exe.config
+C:\Users\wafi\source\repos\clinic\clincc\bin\Debug\clincc.exe
+C:\Users\wafi\source\repos\clinic\clincc\bin\Debug\clincc.pdb
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.csproj.AssemblyReference.cache
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.csproj.SuggestedBindingRedirects.cache
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.Properties.Resources.resources
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.csproj.GenerateResource.cache
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.csproj.CoreCompileInputs.cache
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.exe
+C:\Users\wafi\source\repos\clinic\clincc\obj\Debug\clincc.pdb
+c:\Users\wafi\source\repos\clinic\clincc\bin\Debug\Database\ClinicDB.sql

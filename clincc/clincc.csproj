@@ -1,0 +1,233 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{75676AC0-D7E7-4368-9907-31EB5588BF3E}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>clincc</RootNamespace>
+    <AssemblyName>clincc</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Deployment" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Windows.Forms.DataVisualization" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Core -->
+    <Compile Include="Core\SecurityHelper.cs" />
+    <Compile Include="Core\ToastNotification.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Core\UITheme.cs" />
+    <Compile Include="Core\UserSession.cs" />
+    <!-- Models (MVC - ملف مستقل لكل جدول مع استعلامات SQL) -->
+    <Compile Include="Models\AppointmentModel.cs" />
+    <Compile Include="Models\ClinicModel.cs" />
+    <Compile Include="Models\DiagnosisModel.cs" />
+    <Compile Include="Models\LabRequestItemModel.cs" />
+    <Compile Include="Models\LabRequestModel.cs" />
+    <Compile Include="Models\LabTestCatalogModel.cs" />
+    <Compile Include="Models\LeaveRequestModel.cs" />
+    <Compile Include="Models\PatientModel.cs" />
+    <Compile Include="Models\UserModel.cs" />
+    <!-- Data Helper -->
+    <Compile Include="Data\DbHelper.cs" />
+    <!-- External Lab Exchange Service -->
+    <Compile Include="Services\LabExchangeService.cs" />
+    <!-- Controllers (MVC) -->
+    <Compile Include="Controllers\AuthController.cs" />
+    <Compile Include="Controllers\DoctorController.cs" />
+    <Compile Include="Controllers\LabController.cs" />
+    <Compile Include="Controllers\ManagerController.cs" />
+    <Compile Include="Controllers\ReceptionController.cs" />
+    <!-- Views: Login -->
+    <Compile Include="Forms\LoginForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\LoginForm.Designer.cs">
+      <DependentUpon>LoginForm.cs</DependentUpon>
+    </Compile>
+    <!-- Views: Reception -->
+    <Compile Include="Forms\Reception\ReceptionForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Reception\ReceptionForm.Designer.cs">
+      <DependentUpon>ReceptionForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Reception\ReceptionHomeForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Reception\ReceptionHomeForm.Designer.cs">
+      <DependentUpon>ReceptionHomeForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Reception\AddAppointmentForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Reception\AddAppointmentForm.Designer.cs">
+      <DependentUpon>AddAppointmentForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Reception\AppointmentsListForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Reception\AppointmentsListForm.Designer.cs">
+      <DependentUpon>AppointmentsListForm.cs</DependentUpon>
+    </Compile>
+    <!-- Views: Manager -->
+    <Compile Include="Forms\Manager\ManagerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Manager\ManagerForm.Designer.cs">
+      <DependentUpon>ManagerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Manager\ManagerReportsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Manager\ManagerReportsForm.Designer.cs">
+      <DependentUpon>ManagerReportsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Manager\ClinicsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Manager\ClinicsForm.Designer.cs">
+      <DependentUpon>ClinicsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Manager\EmployeesForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Manager\EmployeesForm.Designer.cs">
+      <DependentUpon>EmployeesForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\Manager\LeaveRequestForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Manager\LeaveRequestForm.Designer.cs">
+      <DependentUpon>LeaveRequestForm.cs</DependentUpon>
+    </Compile>
+    <!-- Views: Doctor & Lab -->
+    <Compile Include="Forms\Doctor\LabReportsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\Doctor\LabReportsForm.Designer.cs">
+      <DependentUpon>LabReportsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="DocForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="DocForm.Designer.cs">
+      <DependentUpon>DocForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="DiagnosisForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="DiagnosisForm.Designer.cs">
+      <DependentUpon>DiagnosisForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="DetailsDate.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="DetailsDate.Designer.cs">
+      <DependentUpon>DetailsDate.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Home.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Home.Designer.cs">
+      <DependentUpon>Home.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Lab.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Lab.Designer.cs">
+      <DependentUpon>Lab.cs</DependentUpon>
+    </Compile>
+    <Compile Include="TodayDate.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="TodayDate.Designer.cs">
+      <DependentUpon>TodayDate.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Program.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="Properties\Resources.resx">
+      <Generator>ResXFileCodeGenerator</Generator>
+      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <Compile Include="Properties\Resources.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Resources.resx</DependentUpon>
+      <DesignTime>True</DesignTime>
+    </Compile>
+    <None Include="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
+    <Compile Include="Properties\Settings.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Settings.settings</DependentUpon>
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="App.config" />
+    <Content Include="Database\ClinicDB.sql">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Resources\bbb.jpg" />
+    <None Include="Resources\home.png" />
+    <None Include="Resources\logout.png" />
+    <None Include="Resources\lab_items.png" />
+    <None Include="Resources\catalog.png" />
+    <None Include="Resources\person.png" />
+    <None Include="Resources\timeline.png" />
+    <None Include="Resources\clock.png" />
+    <None Include="Resources\clock_480px.png" />
+    <None Include="Resources\person_512px.png" />
+    <None Include="Resources\timeline_week_96px.png" />
+    <None Include="Resources\refresh.png" />
+    <None Include="Resources\health_checkup_500px.png" />
+    <None Include="Resources\Resume_512px.png" />
+    <None Include="Resources\lab_items_480px.png" />
+    <None Include="Resources\add_500px.png" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
