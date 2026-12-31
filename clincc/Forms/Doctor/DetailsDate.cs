@@ -6,7 +6,7 @@ using clincc.Controllers;
 using clincc.Core;
 using clincc.Models;
 
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     public enum DetailsOrigin
     {

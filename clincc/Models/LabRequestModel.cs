@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Data;
-using clincc.Data;
+using System.Data.SqlClient;
 
 namespace clincc.Models
 {
@@ -10,6 +11,10 @@ namespace clincc.Models
     /// </summary>
     public class LabRequestModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int RequestId { get; set; }
         public string RequestCode { get; set; }
         public int AppointmentId { get; set; }
@@ -23,11 +28,14 @@ namespace clincc.Models
         public static string GenerateCode()
         {
             string prefix = "LAB-" + DateTime.Now.ToString("yyyyMMdd") + "-";
-            object count = DbHelper.ExecuteScalar(
-                "SELECT COUNT(*) FROM dbo.LabRequests WHERE RequestCode LIKE @Prefix;",
-                DbHelper.NVarChar("@Prefix", prefix + "%", 50));
-            int next = Convert.ToInt32(count) + 1;
-            return prefix + next.ToString("0000");
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM dbo.LabRequests WHERE RequestCode LIKE @Prefix;", conn))
+            {
+                cmd.Parameters.Add("@Prefix", SqlDbType.NVarChar, 50).Value = prefix + "%";
+                conn.Open();
+                int next = Convert.ToInt32(cmd.ExecuteScalar()) + 1;
+                return prefix + next.ToString("0000");
+            }
         }
 
         public int CreateWithItems(List<LabRequestItemModel> items)
@@ -36,14 +44,18 @@ namespace clincc.Models
                 INSERT INTO dbo.LabRequests (RequestCode, AppointmentId, PatientId, DoctorId, Status, Notes, RequestFilePath)
                 OUTPUT INSERTED.RequestId
                 VALUES (@RequestCode, @AppointmentId, @PatientId, @DoctorId, N'مرسل للمختبر', @Notes, @RequestFilePath);";
-            RequestId = Convert.ToInt32(DbHelper.ExecuteScalar(
-                insertHeader,
-                DbHelper.NVarChar("@RequestCode", RequestCode, 40),
-                DbHelper.Param("@AppointmentId", AppointmentId),
-                DbHelper.Param("@PatientId", PatientId),
-                DbHelper.Param("@DoctorId", DoctorId),
-                DbHelper.NVarChar("@Notes", (Notes ?? string.Empty).Trim(), 500),
-                DbHelper.NVarChar("@RequestFilePath", RequestFilePath, 400)));
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(insertHeader, conn))
+            {
+                cmd.Parameters.Add("@RequestCode", SqlDbType.NVarChar, 40).Value = RequestCode;
+                cmd.Parameters.AddWithValue("@AppointmentId", AppointmentId);
+                cmd.Parameters.AddWithValue("@PatientId", PatientId);
+                cmd.Parameters.AddWithValue("@DoctorId", DoctorId);
+                cmd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (Notes ?? string.Empty).Trim();
+                cmd.Parameters.Add("@RequestFilePath", SqlDbType.NVarChar, 400).Value = (object)RequestFilePath ?? DBNull.Value;
+                conn.Open();
+                RequestId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
 
             foreach (var item in items)
             {
@@ -56,54 +68,56 @@ namespace clincc.Models
 
         public static DataTable GetByDoctor(int doctorId, string statusFilter = null)
         {
-            string filterSql = !string.IsNullOrWhiteSpace(statusFilter) && statusFilter != "الكل"
-                ? "AND lr.Status = @Status"
-                : string.Empty;
-
+            bool hasStatus = !string.IsNullOrWhiteSpace(statusFilter) && statusFilter != "الكل";
+            string filterSql = hasStatus ? "AND lr.Status = @Status" : string.Empty;
             string sql = $@"
                 SELECT
-                    lr.RequestId,
-                    lr.RequestCode,
-                    p.FullName AS PatientName,
-                    lr.Status,
-                    lr.SentAt,
-                    lr.ResultReceivedAt,
+                    lr.RequestId, lr.RequestCode, p.FullName AS PatientName, lr.Status,
+                    lr.SentAt, lr.ResultReceivedAt,
                     (SELECT COUNT(*) FROM dbo.LabRequestItems i WHERE i.RequestId = lr.RequestId) AS TestsCount,
                     ISNULL(lr.Notes, N'-') AS Notes
                 FROM dbo.LabRequests lr
                 INNER JOIN dbo.Patients p ON lr.PatientId = p.PatientId
                 WHERE lr.DoctorId = @DoctorId {filterSql}
                 ORDER BY lr.RequestId DESC;";
-
-            if (!string.IsNullOrEmpty(filterSql))
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
             {
-                return DbHelper.ExecuteTable(
-                    sql,
-                    DbHelper.Param("@DoctorId", doctorId),
-                    DbHelper.NVarChar("@Status", statusFilter, 30));
+                cmd.Parameters.AddWithValue("@DoctorId", doctorId);
+                if (hasStatus) cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 30).Value = statusFilter;
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
             }
-            return DbHelper.ExecuteTable(sql, DbHelper.Param("@DoctorId", doctorId));
+            return dt;
         }
 
         public static int? GetIdByCode(string requestCode)
         {
-            object res = DbHelper.ExecuteScalar(
-                "SELECT RequestId FROM dbo.LabRequests WHERE RequestCode = @Code;",
-                DbHelper.NVarChar("@Code", (requestCode ?? string.Empty).Trim(), 40));
-            return res == null || res == DBNull.Value ? (int?)null : Convert.ToInt32(res);
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand("SELECT RequestId FROM dbo.LabRequests WHERE RequestCode = @Code;", conn))
+            {
+                cmd.Parameters.Add("@Code", SqlDbType.NVarChar, 40).Value = (requestCode ?? string.Empty).Trim();
+                conn.Open();
+                object res = cmd.ExecuteScalar();
+                return res == null || res == DBNull.Value ? (int?)null : Convert.ToInt32(res);
+            }
         }
 
         public static void MarkCompleted(int requestId, DateTime completedAt, string resultFilePath)
         {
-            DbHelper.ExecuteNonQuery(@"
+            const string sql = @"
                 UPDATE dbo.LabRequests
-                SET Status = N'مكتمل',
-                    ResultReceivedAt = @CompletedAt,
-                    ResultFilePath = @ResultFilePath
-                WHERE RequestId = @RequestId;",
-                DbHelper.Param("@CompletedAt", completedAt),
-                DbHelper.NVarChar("@ResultFilePath", resultFilePath, 400),
-                DbHelper.Param("@RequestId", requestId));
+                SET Status = N'مكتمل', ResultReceivedAt = @CompletedAt, ResultFilePath = @ResultFilePath
+                WHERE RequestId = @RequestId;";
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@CompletedAt", completedAt);
+                cmd.Parameters.Add("@ResultFilePath", SqlDbType.NVarChar, 400).Value = (object)resultFilePath ?? DBNull.Value;
+                cmd.Parameters.AddWithValue("@RequestId", requestId);
+                conn.Open();
+                cmd.ExecuteNonQuery();
+            }
         }
     }
 }

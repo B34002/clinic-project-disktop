@@ -1,15 +1,20 @@
 using System;
+using System.Configuration;
 using System.Data;
+using System.Data.SqlClient;
 using clincc.Core;
-using clincc.Data;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج المستخدم / الموظف / الطبيب (جدول dbo.Users) مع دوال المصادقة والاستعلام
+    /// نموذج المستخدم / الموظف / الطبيب (جدول dbo.Users) — يتصل مباشرةً بقاعدة البيانات
     /// </summary>
     public class UserModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int UserId { get; set; }
         public string FullName { get; set; }
         public string Username { get; set; }
@@ -23,7 +28,6 @@ namespace clincc.Models
         public DateTime HireDate { get; set; }
         public bool IsActive { get; set; } = true;
 
-        /// <summary>التحقق من تسجيل الدخول وتعبئة جلسة المستخدم الحالية</summary>
         public static bool ValidateCredentials(string username, string password)
         {
             string hash = SecurityHelper.HashPassword(password);
@@ -37,10 +41,14 @@ namespace clincc.Models
                   AND UPPER(u.PasswordHash) = UPPER(@PasswordHash)
                   AND u.IsActive = 1;";
 
-            DataTable dt = DbHelper.ExecuteTable(
-                sql,
-                DbHelper.NVarChar("@Username", (username ?? string.Empty).Trim(), 80),
-                DbHelper.NVarChar("@PasswordHash", hash, 128));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 80).Value = (username ?? string.Empty).Trim();
+                cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 128).Value = hash;
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
 
             if (dt.Rows.Count == 0) return false;
 
@@ -59,10 +67,7 @@ namespace clincc.Models
         {
             const string sql = @"
                 SELECT
-                    u.UserId,
-                    u.FullName,
-                    u.Username,
-                    u.Role,
+                    u.UserId, u.FullName, u.Username, u.Role,
                     ISNULL(u.JobTitle, N'-') AS JobTitle,
                     ISNULL(c.ClinicName, N'-') AS ClinicName,
                     ISNULL(u.Phone, N'-') AS Phone,
@@ -72,31 +77,32 @@ namespace clincc.Models
                 FROM dbo.Users u
                 LEFT JOIN dbo.Clinics c ON u.ClinicId = c.ClinicId
                 ORDER BY u.UserId DESC;";
-            return DbHelper.ExecuteTable(sql);
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn)) da.Fill(dt);
+            return dt;
         }
 
         public static DataTable GetEmployeesLookup()
         {
-            const string sql = @"
-                SELECT UserId, FullName + N' (' + Role + N')' AS DisplayName
-                FROM dbo.Users
-                WHERE IsActive = 1
-                ORDER BY FullName;";
-            return DbHelper.ExecuteTable(sql);
+            const string sql = "SELECT UserId, FullName + N' (' + Role + N')' AS DisplayName FROM dbo.Users WHERE IsActive = 1 ORDER BY FullName;";
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn)) da.Fill(dt);
+            return dt;
         }
 
         public static DataTable GetDoctorsLookup(int? clinicId = null)
         {
-            string sql = @"
-                SELECT UserId, FullName, ClinicId
-                FROM dbo.Users
-                WHERE Role = N'طبيب' AND IsActive = 1";
-            if (clinicId.HasValue)
+            string sql = "SELECT UserId, FullName, ClinicId FROM dbo.Users WHERE Role = N'طبيب' AND IsActive = 1";
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(clinicId.HasValue ? sql + " AND ClinicId = @ClinicId ORDER BY FullName;" : sql + " ORDER BY FullName;", conn))
             {
-                sql += " AND ClinicId = @ClinicId";
-                return DbHelper.ExecuteTable(sql + " ORDER BY FullName;", DbHelper.Param("@ClinicId", clinicId.Value));
+                if (clinicId.HasValue) cmd.Parameters.AddWithValue("@ClinicId", clinicId.Value);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
             }
-            return DbHelper.ExecuteTable(sql + " ORDER BY FullName;");
+            return dt;
         }
 
         public static DataTable GetDoctorPerformanceReport(DateTime fromDate, DateTime toDate)
@@ -110,24 +116,30 @@ namespace clincc.Models
                     (SELECT COUNT(*) FROM dbo.LabRequests lr WHERE lr.DoctorId = u.UserId AND CAST(lr.SentAt AS DATE) BETWEEN @From AND @To) AS LabRequests
                 FROM dbo.Users u
                 LEFT JOIN dbo.Clinics c ON u.ClinicId = c.ClinicId
-                LEFT JOIN dbo.Appointments a
-                    ON u.UserId = a.DoctorId
-                    AND a.AppointmentDate BETWEEN @From AND @To
+                LEFT JOIN dbo.Appointments a ON u.UserId = a.DoctorId AND a.AppointmentDate BETWEEN @From AND @To
                 WHERE u.Role = N'طبيب'
                 GROUP BY u.UserId, u.FullName, c.ClinicName
                 ORDER BY TotalAppointments DESC, u.FullName;";
-            return DbHelper.ExecuteTable(
-                sql,
-                DbHelper.Param("@From", fromDate.Date),
-                DbHelper.Param("@To", toDate.Date));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@From", fromDate.Date);
+                cmd.Parameters.AddWithValue("@To", toDate.Date);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
+            return dt;
         }
 
         public static bool UsernameExists(string username)
         {
-            object count = DbHelper.ExecuteScalar(
-                "SELECT COUNT(*) FROM dbo.Users WHERE Username = @Username;",
-                DbHelper.NVarChar("@Username", (username ?? string.Empty).Trim(), 80));
-            return Convert.ToInt32(count) > 0;
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM dbo.Users WHERE Username = @Username;", conn))
+            {
+                cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 80).Value = (username ?? string.Empty).Trim();
+                conn.Open();
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
         }
 
         public int Create()
@@ -137,17 +149,20 @@ namespace clincc.Models
                 INSERT INTO dbo.Users (FullName, Username, PasswordHash, Role, JobTitle, ClinicId, Phone, Email)
                 OUTPUT INSERTED.UserId
                 VALUES (@FullName, @Username, @PasswordHash, @Role, @JobTitle, @ClinicId, @Phone, @Email);";
-            object result = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.NVarChar("@FullName", (FullName ?? string.Empty).Trim(), 150),
-                DbHelper.NVarChar("@Username", (Username ?? string.Empty).Trim(), 80),
-                DbHelper.NVarChar("@PasswordHash", hash, 128),
-                DbHelper.NVarChar("@Role", (Role ?? string.Empty).Trim(), 30),
-                DbHelper.NVarChar("@JobTitle", (JobTitle ?? string.Empty).Trim(), 100),
-                DbHelper.Param("@ClinicId", ClinicId.HasValue ? (object)ClinicId.Value : DBNull.Value),
-                DbHelper.NVarChar("@Phone", (Phone ?? string.Empty).Trim(), 30),
-                DbHelper.NVarChar("@Email", (Email ?? string.Empty).Trim(), 150));
-            UserId = Convert.ToInt32(result);
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 150).Value = (FullName ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 80).Value = (Username ?? string.Empty).Trim();
+                cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 128).Value = hash;
+                cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 30).Value = (Role ?? string.Empty).Trim();
+                cmd.Parameters.Add("@JobTitle", SqlDbType.NVarChar, 100).Value = (JobTitle ?? string.Empty).Trim();
+                cmd.Parameters.AddWithValue("@ClinicId", ClinicId.HasValue ? (object)ClinicId.Value : DBNull.Value);
+                cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 30).Value = (Phone ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 150).Value = (Email ?? string.Empty).Trim();
+                conn.Open();
+                UserId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
             return UserId;
         }
     }

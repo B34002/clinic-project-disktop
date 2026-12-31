@@ -1,4 +1,4 @@
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     partial class DetailsDate
     {

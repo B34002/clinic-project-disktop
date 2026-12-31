@@ -1,14 +1,19 @@
 using System;
+using System.Configuration;
 using System.Data;
-using clincc.Data;
+using System.Data.SqlClient;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج التشخيص الطبي (جدول dbo.Diagnoses) مع دوال الحفظ والجلب
+    /// نموذج التشخيص الطبي (جدول dbo.Diagnoses) — يتصل مباشرةً بقاعدة البيانات
     /// </summary>
     public class DiagnosisModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int DiagnosisId { get; set; }
         public int AppointmentId { get; set; }
         public int DoctorId { get; set; }
@@ -25,7 +30,13 @@ namespace clincc.Models
                 FROM dbo.Diagnoses
                 WHERE AppointmentId = @AppointmentId
                 ORDER BY DiagnosisId DESC;";
-            DataTable dt = DbHelper.ExecuteTable(sql, DbHelper.Param("@AppointmentId", appointmentId));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@AppointmentId", appointmentId);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
             return dt.Rows.Count > 0 ? dt.Rows[0] : null;
         }
 
@@ -35,18 +46,20 @@ namespace clincc.Models
                 INSERT INTO dbo.Diagnoses (AppointmentId, DoctorId, PatientId, Symptoms, DiagnosisText, Prescription, Notes)
                 OUTPUT INSERTED.DiagnosisId
                 VALUES (@AppointmentId, @DoctorId, @PatientId, @Symptoms, @DiagnosisText, @Prescription, @Notes);";
-            object result = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.Param("@AppointmentId", AppointmentId),
-                DbHelper.Param("@DoctorId", DoctorId),
-                DbHelper.Param("@PatientId", PatientId),
-                DbHelper.NVarChar("@Symptoms", (Symptoms ?? string.Empty).Trim(), 1000),
-                DbHelper.NVarChar("@DiagnosisText", (DiagnosisText ?? string.Empty).Trim(), 1000),
-                DbHelper.NVarChar("@Prescription", (Prescription ?? string.Empty).Trim(), 1000),
-                DbHelper.NVarChar("@Notes", (Notes ?? string.Empty).Trim(), 1000));
-
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@AppointmentId", AppointmentId);
+                cmd.Parameters.AddWithValue("@DoctorId", DoctorId);
+                cmd.Parameters.AddWithValue("@PatientId", PatientId);
+                cmd.Parameters.Add("@Symptoms", SqlDbType.NVarChar, 1000).Value = (Symptoms ?? string.Empty).Trim();
+                cmd.Parameters.Add("@DiagnosisText", SqlDbType.NVarChar, 1000).Value = (DiagnosisText ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Prescription", SqlDbType.NVarChar, 1000).Value = (Prescription ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Notes", SqlDbType.NVarChar, 1000).Value = (Notes ?? string.Empty).Trim();
+                conn.Open();
+                DiagnosisId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
             AppointmentModel.UpdateStatus(AppointmentId, markCompleted ? "مكتمل" : "قيد الفحص");
-            DiagnosisId = Convert.ToInt32(result);
             return DiagnosisId;
         }
     }

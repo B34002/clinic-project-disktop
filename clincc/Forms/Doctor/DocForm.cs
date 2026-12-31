@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using clincc.Core;
 using clincc.Forms.Doctor;
 
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     /// <summary>
     /// القشرة الرئيسية لواجهة الطبيب (Singleton) مع قائمة جانبية حديثة على اليمين وأيقونات واضحة

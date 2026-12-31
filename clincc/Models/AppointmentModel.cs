@@ -1,16 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
-using clincc.Data;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج الموعد الطبي (جدول dbo.Appointments) مع دوال الحجز والاستعلام والإحصاء
+    /// نموذج الموعد الطبي (جدول dbo.Appointments) — يتصل مباشرةً بقاعدة البيانات
     /// </summary>
     public class AppointmentModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int AppointmentId { get; set; }
         public int PatientId { get; set; }
         public int DoctorId { get; set; }
@@ -31,7 +35,10 @@ namespace clincc.Models
                     (SELECT COUNT(*) FROM dbo.Appointments WHERE AppointmentDate = CAST(SYSDATETIME() AS DATE) AND Status = N'منتظر') AS WaitingCount,
                     (SELECT COUNT(*) FROM dbo.Appointments WHERE AppointmentDate = CAST(SYSDATETIME() AS DATE) AND Status = N'مكتمل') AS CompletedCount,
                     (SELECT COUNT(*) FROM dbo.Patients) AS TotalPatients;";
-            return DbHelper.ExecuteTable(sql).Rows[0];
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn)) da.Fill(dt);
+            return dt.Rows[0];
         }
 
         public static DataRow GetDoctorSummary(int doctorId)
@@ -42,7 +49,14 @@ namespace clincc.Models
                     (SELECT COUNT(*) FROM dbo.Appointments WHERE DoctorId = @DocId AND AppointmentDate = CAST(SYSDATETIME() AS DATE) AND Status IN (N'منتظر', N'قيد الفحص')) AS WaitingCount,
                     (SELECT COUNT(*) FROM dbo.Appointments WHERE DoctorId = @DocId AND AppointmentDate = CAST(SYSDATETIME() AS DATE)) AS TodayTotal,
                     (SELECT COUNT(*) FROM dbo.LabRequests WHERE DoctorId = @DocId AND Status = N'مرسل للمختبر') AS PendingLabCount;";
-            return DbHelper.ExecuteTable(sql, DbHelper.Param("@DocId", doctorId)).Rows[0];
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@DocId", doctorId);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
+            return dt.Rows[0];
         }
 
         public static DataTable GetStatusSummary(DateTime fromDate, DateTime toDate)
@@ -53,115 +67,109 @@ namespace clincc.Models
                 WHERE AppointmentDate BETWEEN @From AND @To
                 GROUP BY Status
                 ORDER BY TotalCount DESC;";
-            return DbHelper.ExecuteTable(
-                sql,
-                DbHelper.Param("@From", fromDate.Date),
-                DbHelper.Param("@To", toDate.Date));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@From", fromDate.Date);
+                cmd.Parameters.AddWithValue("@To", toDate.Date);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
+            return dt;
         }
 
         public static DataTable GetList(DateTime? date = null, int? doctorId = null, int? clinicId = null,
             string status = null, string search = null)
         {
             var conditions = new List<string>();
-            var parameters = new List<SqlParameter>();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand())
+            {
+                cmd.Connection = conn;
+                if (date.HasValue)
+                {
+                    conditions.Add("a.AppointmentDate = @Date");
+                    cmd.Parameters.AddWithValue("@Date", date.Value.Date);
+                }
+                if (doctorId.HasValue)
+                {
+                    conditions.Add("a.DoctorId = @DoctorId");
+                    cmd.Parameters.AddWithValue("@DoctorId", doctorId.Value);
+                }
+                if (clinicId.HasValue)
+                {
+                    conditions.Add("a.ClinicId = @ClinicId");
+                    cmd.Parameters.AddWithValue("@ClinicId", clinicId.Value);
+                }
+                if (!string.IsNullOrWhiteSpace(status) && status != "الكل")
+                {
+                    conditions.Add("a.Status = @Status");
+                    cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 30).Value = status;
+                }
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    conditions.Add("(p.FullName LIKE @Search OR p.Phone LIKE @Search OR u.FullName LIKE @Search)");
+                    cmd.Parameters.Add("@Search", SqlDbType.NVarChar, 160).Value = "%" + search.Trim() + "%";
+                }
 
-            if (date.HasValue)
-            {
-                conditions.Add("a.AppointmentDate = @Date");
-                parameters.Add(DbHelper.Param("@Date", date.Value.Date));
-            }
-            if (doctorId.HasValue)
-            {
-                conditions.Add("a.DoctorId = @DoctorId");
-                parameters.Add(DbHelper.Param("@DoctorId", doctorId.Value));
-            }
-            if (clinicId.HasValue)
-            {
-                conditions.Add("a.ClinicId = @ClinicId");
-                parameters.Add(DbHelper.Param("@ClinicId", clinicId.Value));
-            }
-            if (!string.IsNullOrWhiteSpace(status) && status != "الكل")
-            {
-                conditions.Add("a.Status = @Status");
-                parameters.Add(DbHelper.NVarChar("@Status", status, 30));
-            }
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                conditions.Add("(p.FullName LIKE @Search OR p.Phone LIKE @Search OR u.FullName LIKE @Search)");
-                parameters.Add(DbHelper.NVarChar("@Search", "%" + search.Trim() + "%", 160));
-            }
+                string where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : string.Empty;
+                cmd.CommandText = $@"
+                    SELECT
+                        a.AppointmentId, a.PatientId, a.DoctorId, a.AppointmentDate, a.AppointmentTime,
+                        p.FullName AS PatientName, p.Phone AS PatientPhone,
+                        u.FullName AS DoctorName, c.ClinicName, a.VisitType,
+                        ISNULL(a.Reason, N'-') AS Reason, a.Status
+                    FROM dbo.Appointments a
+                    INNER JOIN dbo.Patients p ON a.PatientId = p.PatientId
+                    INNER JOIN dbo.Users u ON a.DoctorId = u.UserId
+                    INNER JOIN dbo.Clinics c ON a.ClinicId = c.ClinicId
+                    {where}
+                    ORDER BY a.AppointmentDate DESC, a.AppointmentTime ASC;";
 
-            string where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : string.Empty;
-            string sql = $@"
-                SELECT
-                    a.AppointmentId,
-                    a.PatientId,
-                    a.DoctorId,
-                    a.AppointmentDate,
-                    a.AppointmentTime,
-                    p.FullName AS PatientName,
-                    p.Phone AS PatientPhone,
-                    u.FullName AS DoctorName,
-                    c.ClinicName,
-                    a.VisitType,
-                    ISNULL(a.Reason, N'-') AS Reason,
-                    a.Status
-                FROM dbo.Appointments a
-                INNER JOIN dbo.Patients p ON a.PatientId = p.PatientId
-                INNER JOIN dbo.Users u ON a.DoctorId = u.UserId
-                INNER JOIN dbo.Clinics c ON a.ClinicId = c.ClinicId
-                {where}
-                ORDER BY a.AppointmentDate DESC, a.AppointmentTime ASC;";
-
-            return DbHelper.ExecuteTable(sql, parameters.ToArray());
+                var dt = new DataTable();
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+                return dt;
+            }
         }
 
         public static DataRow GetDetails(int appointmentId)
         {
             const string sql = @"
                 SELECT
-                    a.AppointmentId,
-                    a.PatientId,
-                    a.DoctorId,
-                    a.ClinicId,
-                    a.AppointmentDate,
-                    a.AppointmentTime,
-                    a.VisitType,
-                    ISNULL(a.Reason, N'لا يوجد') AS Reason,
-                    ISNULL(a.Notes, N'لا يوجد') AS Notes,
-                    a.Status,
-                    p.FullName AS PatientName,
-                    p.Gender,
-                    p.BirthDate,
-                    p.Phone,
-                    ISNULL(p.Email, N'غير مسجل') AS Email,
-                    ISNULL(p.Address, N'غير مسجل') AS Address,
-                    u.FullName AS DoctorName,
-                    c.ClinicName
+                    a.AppointmentId, a.PatientId, a.DoctorId, a.ClinicId, a.AppointmentDate, a.AppointmentTime,
+                    a.VisitType, ISNULL(a.Reason, N'لا يوجد') AS Reason, ISNULL(a.Notes, N'لا يوجد') AS Notes, a.Status,
+                    p.FullName AS PatientName, p.Gender, p.BirthDate, p.Phone,
+                    ISNULL(p.Email, N'غير مسجل') AS Email, ISNULL(p.Address, N'غير مسجل') AS Address,
+                    u.FullName AS DoctorName, c.ClinicName
                 FROM dbo.Appointments a
                 INNER JOIN dbo.Patients p ON a.PatientId = p.PatientId
                 INNER JOIN dbo.Users u ON a.DoctorId = u.UserId
                 INNER JOIN dbo.Clinics c ON a.ClinicId = c.ClinicId
                 WHERE a.AppointmentId = @AppointmentId;";
-            DataTable dt = DbHelper.ExecuteTable(sql, DbHelper.Param("@AppointmentId", appointmentId));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@AppointmentId", appointmentId);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
             return dt.Rows.Count > 0 ? dt.Rows[0] : null;
         }
 
         public static bool HasConflict(int doctorId, DateTime date, string time)
         {
             const string sql = @"
-                SELECT COUNT(*)
-                FROM dbo.Appointments
-                WHERE DoctorId = @DoctorId
-                  AND AppointmentDate = @Date
-                  AND AppointmentTime = @Time
-                  AND Status <> N'ملغي';";
-            object count = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.Param("@DoctorId", doctorId),
-                DbHelper.Param("@Date", date.Date),
-                DbHelper.NVarChar("@Time", (time ?? string.Empty).Trim(), 10));
-            return Convert.ToInt32(count) > 0;
+                SELECT COUNT(*) FROM dbo.Appointments
+                WHERE DoctorId = @DoctorId AND AppointmentDate = @Date AND AppointmentTime = @Time AND Status <> N'ملغي';";
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@DoctorId", doctorId);
+                cmd.Parameters.AddWithValue("@Date", date.Date);
+                cmd.Parameters.Add("@Time", SqlDbType.NVarChar, 10).Value = (time ?? string.Empty).Trim();
+                conn.Open();
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
         }
 
         public int Create()
@@ -172,27 +180,34 @@ namespace clincc.Models
                 OUTPUT INSERTED.AppointmentId
                 VALUES
                     (@PatientId, @DoctorId, @ClinicId, @Date, @Time, @VisitType, @Reason, @Notes, N'منتظر', @CreatedBy);";
-            object result = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.Param("@PatientId", PatientId),
-                DbHelper.Param("@DoctorId", DoctorId),
-                DbHelper.Param("@ClinicId", ClinicId),
-                DbHelper.Param("@Date", AppointmentDate.Date),
-                DbHelper.NVarChar("@Time", (AppointmentTime ?? string.Empty).Trim(), 10),
-                DbHelper.NVarChar("@VisitType", VisitType ?? "كشف عام", 50),
-                DbHelper.NVarChar("@Reason", (Reason ?? string.Empty).Trim(), 250),
-                DbHelper.NVarChar("@Notes", (Notes ?? string.Empty).Trim(), 500),
-                DbHelper.Param("@CreatedBy", CreatedBy));
-            AppointmentId = Convert.ToInt32(result);
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@PatientId", PatientId);
+                cmd.Parameters.AddWithValue("@DoctorId", DoctorId);
+                cmd.Parameters.AddWithValue("@ClinicId", ClinicId);
+                cmd.Parameters.AddWithValue("@Date", AppointmentDate.Date);
+                cmd.Parameters.Add("@Time", SqlDbType.NVarChar, 10).Value = (AppointmentTime ?? string.Empty).Trim();
+                cmd.Parameters.Add("@VisitType", SqlDbType.NVarChar, 50).Value = VisitType ?? "كشف عام";
+                cmd.Parameters.Add("@Reason", SqlDbType.NVarChar, 250).Value = (Reason ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (Notes ?? string.Empty).Trim();
+                cmd.Parameters.AddWithValue("@CreatedBy", CreatedBy);
+                conn.Open();
+                AppointmentId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
             return AppointmentId;
         }
 
         public static void UpdateStatus(int appointmentId, string newStatus)
         {
-            DbHelper.ExecuteNonQuery(
-                "UPDATE dbo.Appointments SET Status = @Status WHERE AppointmentId = @Id;",
-                DbHelper.NVarChar("@Status", newStatus, 30),
-                DbHelper.Param("@Id", appointmentId));
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand("UPDATE dbo.Appointments SET Status = @Status WHERE AppointmentId = @Id;", conn))
+            {
+                cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 30).Value = newStatus;
+                cmd.Parameters.AddWithValue("@Id", appointmentId);
+                conn.Open();
+                cmd.ExecuteNonQuery();
+            }
         }
     }
 }

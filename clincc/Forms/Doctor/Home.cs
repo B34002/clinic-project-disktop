@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using clincc.Controllers;
 using clincc.Core;
 
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     /// <summary>
     /// الواجهة الرئيسية للطبيب (Singleton)

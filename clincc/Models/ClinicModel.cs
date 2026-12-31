@@ -1,14 +1,19 @@
 using System;
+using System.Configuration;
 using System.Data;
-using clincc.Data;
+using System.Data.SqlClient;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج العيادة (جدول dbo.Clinics) مع دوال التعامل مع قاعدة البيانات
+    /// نموذج العيادة (جدول dbo.Clinics) — يتصل مباشرةً بقاعدة البيانات وينفذ استعلاماته
     /// </summary>
     public class ClinicModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int ClinicId { get; set; }
         public string ClinicName { get; set; }
         public string Specialization { get; set; }
@@ -29,17 +34,25 @@ namespace clincc.Models
                     (SELECT COUNT(*) FROM dbo.Users u WHERE u.ClinicId = c.ClinicId AND u.Role = N'طبيب' AND u.IsActive = 1) AS DoctorsCount
                 FROM dbo.Clinics c
                 ORDER BY c.ClinicId DESC;";
-            return DbHelper.ExecuteTable(sql);
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn))
+            {
+                da.Fill(dt);
+            }
+            return dt;
         }
 
         public static DataTable GetActiveLookup()
         {
-            const string sql = @"
-                SELECT ClinicId, ClinicName
-                FROM dbo.Clinics
-                WHERE IsActive = 1
-                ORDER BY ClinicName;";
-            return DbHelper.ExecuteTable(sql);
+            const string sql = "SELECT ClinicId, ClinicName FROM dbo.Clinics WHERE IsActive = 1 ORDER BY ClinicName;";
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn))
+            {
+                da.Fill(dt);
+            }
+            return dt;
         }
 
         public int Create()
@@ -48,13 +61,16 @@ namespace clincc.Models
                 INSERT INTO dbo.Clinics (ClinicName, Specialization, RoomNumber, Phone)
                 OUTPUT INSERTED.ClinicId
                 VALUES (@Name, @Spec, @Room, @Phone);";
-            object result = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.NVarChar("@Name", (ClinicName ?? string.Empty).Trim(), 150),
-                DbHelper.NVarChar("@Spec", (Specialization ?? string.Empty).Trim(), 150),
-                DbHelper.NVarChar("@Room", (RoomNumber ?? string.Empty).Trim(), 30),
-                DbHelper.NVarChar("@Phone", (Phone ?? string.Empty).Trim(), 30));
-            ClinicId = Convert.ToInt32(result);
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = (ClinicName ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Spec", SqlDbType.NVarChar, 150).Value = (Specialization ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Room", SqlDbType.NVarChar, 30).Value = (RoomNumber ?? string.Empty).Trim();
+                cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 30).Value = (Phone ?? string.Empty).Trim();
+                conn.Open();
+                ClinicId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
             return ClinicId;
         }
 
@@ -69,10 +85,15 @@ namespace clincc.Models
                     (SELECT COUNT(*) FROM dbo.Appointments WHERE AppointmentDate BETWEEN @From AND @To AND Status = N'مكتمل') AS CompletedAppointments,
                     (SELECT COUNT(*) FROM dbo.LabRequests WHERE CAST(SentAt AS DATE) BETWEEN @From AND @To) AS LabRequestsCount,
                     (SELECT COUNT(*) FROM dbo.LeaveRequests) AS LeaveRequestsCount;";
-            return DbHelper.ExecuteTable(
-                sql,
-                DbHelper.Param("@From", fromDate.Date),
-                DbHelper.Param("@To", toDate.Date)).Rows[0];
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@From", fromDate.Date);
+                cmd.Parameters.AddWithValue("@To", toDate.Date);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
+            return dt.Rows[0];
         }
 
         public static DataTable GetAppointmentsReport(DateTime fromDate, DateTime toDate)
@@ -91,10 +112,15 @@ namespace clincc.Models
                     AND a.AppointmentDate BETWEEN @From AND @To
                 GROUP BY c.ClinicName
                 ORDER BY TotalAppointments DESC, c.ClinicName;";
-            return DbHelper.ExecuteTable(
-                sql,
-                DbHelper.Param("@From", fromDate.Date),
-                DbHelper.Param("@To", toDate.Date));
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@From", fromDate.Date);
+                cmd.Parameters.AddWithValue("@To", toDate.Date);
+                using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
+            }
+            return dt;
         }
     }
 }

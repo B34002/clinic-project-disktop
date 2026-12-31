@@ -1,14 +1,19 @@
 using System;
+using System.Configuration;
 using System.Data;
-using clincc.Data;
+using System.Data.SqlClient;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج طلب الإجازة للموظف (جدول dbo.LeaveRequests)
+    /// نموذج طلب الإجازة للموظف (جدول dbo.LeaveRequests) — يتصل مباشرةً بقاعدة البيانات
     /// </summary>
     public class LeaveRequestModel
     {
+        private static string ConnStr =>
+            ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
+            ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
+
         public int LeaveId { get; set; }
         public int EmployeeId { get; set; }
         public string LeaveType { get; set; }
@@ -22,20 +27,16 @@ namespace clincc.Models
         {
             const string sql = @"
                 SELECT
-                    l.LeaveId,
-                    u.FullName AS EmployeeName,
-                    u.Role,
-                    l.LeaveType,
-                    l.StartDate,
-                    l.EndDate,
-                    l.DaysCount,
-                    ISNULL(l.Reason, N'-') AS Reason,
-                    l.Status,
-                    l.CreatedAt
+                    l.LeaveId, u.FullName AS EmployeeName, u.Role, l.LeaveType,
+                    l.StartDate, l.EndDate, l.DaysCount,
+                    ISNULL(l.Reason, N'-') AS Reason, l.Status, l.CreatedAt
                 FROM dbo.LeaveRequests l
                 INNER JOIN dbo.Users u ON l.EmployeeId = u.UserId
                 ORDER BY l.LeaveId DESC;";
-            return DbHelper.ExecuteTable(sql);
+            var dt = new DataTable();
+            using (var conn = new SqlConnection(ConnStr))
+            using (var da = new SqlDataAdapter(sql, conn)) da.Fill(dt);
+            return dt;
         }
 
         public static int CalculateDays(DateTime startDate, DateTime endDate)
@@ -50,15 +51,18 @@ namespace clincc.Models
                 INSERT INTO dbo.LeaveRequests (EmployeeId, LeaveType, StartDate, EndDate, DaysCount, Reason, Status)
                 OUTPUT INSERTED.LeaveId
                 VALUES (@EmployeeId, @LeaveType, @StartDate, @EndDate, @DaysCount, @Reason, N'مسجل');";
-            object result = DbHelper.ExecuteScalar(
-                sql,
-                DbHelper.Param("@EmployeeId", EmployeeId),
-                DbHelper.NVarChar("@LeaveType", LeaveType ?? "سنوية", 50),
-                DbHelper.Param("@StartDate", StartDate.Date),
-                DbHelper.Param("@EndDate", EndDate.Date),
-                DbHelper.Param("@DaysCount", DaysCount),
-                DbHelper.NVarChar("@Reason", (Reason ?? string.Empty).Trim(), 500));
-            LeaveId = Convert.ToInt32(result);
+            using (var conn = new SqlConnection(ConnStr))
+            using (var cmd = new SqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@EmployeeId", EmployeeId);
+                cmd.Parameters.Add("@LeaveType", SqlDbType.NVarChar, 50).Value = LeaveType ?? "سنوية";
+                cmd.Parameters.AddWithValue("@StartDate", StartDate.Date);
+                cmd.Parameters.AddWithValue("@EndDate", EndDate.Date);
+                cmd.Parameters.AddWithValue("@DaysCount", DaysCount);
+                cmd.Parameters.Add("@Reason", SqlDbType.NVarChar, 500).Value = (Reason ?? string.Empty).Trim();
+                conn.Open();
+                LeaveId = Convert.ToInt32(cmd.ExecuteScalar());
+            }
             return LeaveId;
         }
     }

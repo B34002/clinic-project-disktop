@@ -5,7 +5,7 @@ using clincc.Controllers;
 using clincc.Core;
 using clincc.Models;
 
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     public partial class DiagnosisForm : Form
     {

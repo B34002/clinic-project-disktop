@@ -8,7 +8,7 @@ using clincc.Controllers;
 using clincc.Core;
 using clincc.Models;
 
-namespace clincc
+namespace clincc.Forms.Doctor
 {
     /// <summary>
     /// نافذة طلب فحوصات مخبرية (Singleton)

@@ -2,6 +2,7 @@ using System;
 using System.Windows.Forms;
 using clincc.Core;
 using clincc.Forms;
+using clincc.Forms.Doctor;
 using clincc.Forms.Manager;
 using clincc.Forms.Reception;
 
