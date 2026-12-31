@@ -50,8 +50,12 @@ namespace clincc.Forms.Manager
 
         public void LoadEmployees()
         {
+            // الخيار (ب): ربط مباشر بقائمة كائنات List<UserModel> من Entity Framework 6 (EF6)
             dgvEmployees.DataSource = _controller.GetEmployees();
             if (dgvEmployees.Columns.Contains("UserId")) dgvEmployees.Columns["UserId"].Visible = false;
+            if (dgvEmployees.Columns.Contains("Password")) dgvEmployees.Columns["Password"].Visible = false;
+            if (dgvEmployees.Columns.Contains("ClinicId")) dgvEmployees.Columns["ClinicId"].Visible = false;
+            if (dgvEmployees.Columns.Contains("IsActive")) dgvEmployees.Columns["IsActive"].Visible = false;
             if (dgvEmployees.Columns.Contains("FullName")) dgvEmployees.Columns["FullName"].HeaderText = "الاسم الكامل";
             if (dgvEmployees.Columns.Contains("Username")) dgvEmployees.Columns["Username"].HeaderText = "اسم المستخدم";
             if (dgvEmployees.Columns.Contains("Role")) dgvEmployees.Columns["Role"].HeaderText = "الدور";

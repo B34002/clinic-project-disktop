@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using clincc.Models;
 
@@ -29,13 +30,15 @@ namespace clincc.Controllers
             return AppointmentModel.GetStatusSummary(fromDate, toDate);
         }
 
-        public DataTable GetClinics() => ClinicModel.GetAll();
+        /// <summary>إدارة العيادات باستخدام الخيار (أ): Custom Mini-ORM</summary>
+        public List<ClinicModel> GetClinics() => ClinicModel.GetAllEntities();
 
         public DataTable GetActiveClinicsLookup() => ClinicModel.GetActiveLookup();
 
         public int AddClinic(ClinicModel clinic) => clinic.Create();
 
-        public DataTable GetEmployees() => UserModel.GetAll();
+        /// <summary>الموارد البشرية باستخدام الخيار (ب): Entity Framework 6 (EF6)</summary>
+        public List<UserModel> GetEmployees() => UserModel.GetAllEntities();
 
         public DataTable GetEmployeesLookup() => UserModel.GetEmployeesLookup();
 

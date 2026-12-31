@@ -35,7 +35,9 @@ namespace clincc.Forms.Manager
 
         public void LoadClinics()
         {
+            // الخيار (أ): ربط مباشر بقائمة كائنات List<ClinicModel> من Custom Mini-ORM
             dgvClinics.DataSource = _controller.GetClinics();
+            if (dgvClinics.Columns.Contains("IsActive")) dgvClinics.Columns["IsActive"].Visible = false;
             if (dgvClinics.Columns.Contains("ClinicId")) dgvClinics.Columns["ClinicId"].HeaderText = "الرقم";
             if (dgvClinics.Columns.Contains("ClinicName")) dgvClinics.Columns["ClinicName"].HeaderText = "اسم العيادة";
             if (dgvClinics.Columns.Contains("Specialization")) dgvClinics.Columns["Specialization"].HeaderText = "التخصص";

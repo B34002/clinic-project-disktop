@@ -1,13 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
+using System.Data.Entity;
 using System.Data.SqlClient;
+using System.Linq;
 using clincc.Core;
+using clincc.ORM;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج المستخدم / الموظف / الطبيب (جدول dbo.Users) — يتصل مباشرةً بقاعدة البيانات
+    /// نموذج المستخدم / الموظف / الطبيب (جدول dbo.Users)
+    /// يستخدم الخيار (ب): Entity Framework 6 (EF6) في عمليات الموارد البشرية
     /// </summary>
     public class UserModel
     {
@@ -27,6 +32,73 @@ namespace clincc.Models
         public string Email { get; set; }
         public DateTime HireDate { get; set; }
         public bool IsActive { get; set; } = true;
+        public string StatusText => IsActive ? "نشط" : "غير نشط";
+
+        /// <summary>جلب جميع الموظفين باستخدام Entity Framework 6 + LINQ Include</summary>
+        public static List<UserModel> GetAllEntities()
+        {
+            using (var db = new ClinicEfContext())
+            {
+                return db.Users
+                    .Include(u => u.Clinic)
+                    .OrderByDescending(u => u.UserId)
+                    .ToList()
+                    .Select(u => new UserModel
+                    {
+                        UserId = u.UserId,
+                        FullName = u.FullName,
+                        Username = u.Username,
+                        Role = u.Role,
+                        JobTitle = string.IsNullOrWhiteSpace(u.JobTitle) ? "-" : u.JobTitle,
+                        ClinicId = u.ClinicId,
+                        ClinicName = u.Clinic != null ? u.Clinic.ClinicName : "-",
+                        Phone = string.IsNullOrWhiteSpace(u.Phone) ? "-" : u.Phone,
+                        Email = string.IsNullOrWhiteSpace(u.Email) ? "-" : u.Email,
+                        HireDate = u.HireDate,
+                        IsActive = u.IsActive
+                    })
+                    .ToList();
+            }
+        }
+
+        /// <summary>التحقق من وجود اسم المستخدم باستخدام Entity Framework 6 LINQ</summary>
+        public static bool UsernameExists(string username)
+        {
+            string normalized = (username ?? string.Empty).Trim();
+            using (var db = new ClinicEfContext())
+            {
+                return db.Users.Any(u => u.Username == normalized);
+            }
+        }
+
+        /// <summary>إضافة موظف/طبيب جديد باستخدام Entity Framework 6 (Add + SaveChanges)</summary>
+        public int Create()
+        {
+            string hash = SecurityHelper.HashPassword(Password);
+            using (var db = new ClinicEfContext())
+            {
+                var entity = new UserEntity
+                {
+                    FullName = (FullName ?? string.Empty).Trim(),
+                    Username = (Username ?? string.Empty).Trim(),
+                    PasswordHash = hash,
+                    Role = (Role ?? string.Empty).Trim(),
+                    JobTitle = (JobTitle ?? string.Empty).Trim(),
+                    ClinicId = ClinicId,
+                    Phone = (Phone ?? string.Empty).Trim(),
+                    Email = (Email ?? string.Empty).Trim(),
+                    HireDate = DateTime.Today,
+                    IsActive = true
+                };
+
+                db.Users.Add(entity);
+                db.SaveChanges();
+                UserId = entity.UserId;
+                return UserId;
+            }
+        }
+
+        // ---- دوال مساعدة تبقى لبقية واجهات الدخول والتقارير والاستقبال ----
 
         public static bool ValidateCredentials(string username, string password)
         {
@@ -61,26 +133,6 @@ namespace clincc.Models
             UserSession.ClinicId = r["ClinicId"] == DBNull.Value ? (int?)null : Convert.ToInt32(r["ClinicId"]);
             UserSession.ClinicName = r["ClinicName"].ToString();
             return true;
-        }
-
-        public static DataTable GetAll()
-        {
-            const string sql = @"
-                SELECT
-                    u.UserId, u.FullName, u.Username, u.Role,
-                    ISNULL(u.JobTitle, N'-') AS JobTitle,
-                    ISNULL(c.ClinicName, N'-') AS ClinicName,
-                    ISNULL(u.Phone, N'-') AS Phone,
-                    ISNULL(u.Email, N'-') AS Email,
-                    u.HireDate,
-                    CASE WHEN u.IsActive = 1 THEN N'نشط' ELSE N'غير نشط' END AS StatusText
-                FROM dbo.Users u
-                LEFT JOIN dbo.Clinics c ON u.ClinicId = c.ClinicId
-                ORDER BY u.UserId DESC;";
-            var dt = new DataTable();
-            using (var conn = new SqlConnection(ConnStr))
-            using (var da = new SqlDataAdapter(sql, conn)) da.Fill(dt);
-            return dt;
         }
 
         public static DataTable GetEmployeesLookup()
@@ -129,41 +181,6 @@ namespace clincc.Models
                 using (var da = new SqlDataAdapter(cmd)) da.Fill(dt);
             }
             return dt;
-        }
-
-        public static bool UsernameExists(string username)
-        {
-            using (var conn = new SqlConnection(ConnStr))
-            using (var cmd = new SqlCommand("SELECT COUNT(*) FROM dbo.Users WHERE Username = @Username;", conn))
-            {
-                cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 80).Value = (username ?? string.Empty).Trim();
-                conn.Open();
-                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
-            }
-        }
-
-        public int Create()
-        {
-            string hash = SecurityHelper.HashPassword(Password);
-            const string sql = @"
-                INSERT INTO dbo.Users (FullName, Username, PasswordHash, Role, JobTitle, ClinicId, Phone, Email)
-                OUTPUT INSERTED.UserId
-                VALUES (@FullName, @Username, @PasswordHash, @Role, @JobTitle, @ClinicId, @Phone, @Email);";
-            using (var conn = new SqlConnection(ConnStr))
-            using (var cmd = new SqlCommand(sql, conn))
-            {
-                cmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 150).Value = (FullName ?? string.Empty).Trim();
-                cmd.Parameters.Add("@Username", SqlDbType.NVarChar, 80).Value = (Username ?? string.Empty).Trim();
-                cmd.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 128).Value = hash;
-                cmd.Parameters.Add("@Role", SqlDbType.NVarChar, 30).Value = (Role ?? string.Empty).Trim();
-                cmd.Parameters.Add("@JobTitle", SqlDbType.NVarChar, 100).Value = (JobTitle ?? string.Empty).Trim();
-                cmd.Parameters.AddWithValue("@ClinicId", ClinicId.HasValue ? (object)ClinicId.Value : DBNull.Value);
-                cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 30).Value = (Phone ?? string.Empty).Trim();
-                cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 150).Value = (Email ?? string.Empty).Trim();
-                conn.Open();
-                UserId = Convert.ToInt32(cmd.ExecuteScalar());
-            }
-            return UserId;
         }
     }
 }

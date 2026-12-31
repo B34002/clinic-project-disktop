@@ -33,7 +33,14 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="EntityFramework">
+      <HintPath>..\packages\EntityFramework.6.4.4\lib\net45\EntityFramework.dll</HintPath>
+    </Reference>
+    <Reference Include="EntityFramework.SqlServer">
+      <HintPath>..\packages\EntityFramework.6.4.4\lib\net45\EntityFramework.SqlServer.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
+    <Reference Include="System.ComponentModel.DataAnnotations" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Core" />
     <Reference Include="System.Design" />
@@ -57,7 +64,10 @@
     </Compile>
     <Compile Include="Core\UITheme.cs" />
     <Compile Include="Core\UserSession.cs" />
-    <!-- Models (MVC - ملف مستقل لكل جدول مع استعلامات SQL) -->
+    <!-- ORM (مجلد واحد واضح يضم الطريقتين: Custom Mini-ORM + Entity Framework 6) -->
+    <Compile Include="ORM\ClinicEfContext.cs" />
+    <Compile Include="ORM\ClinicOrmContext.cs" />
+    <!-- Models (MVC) -->
     <Compile Include="Models\AppointmentModel.cs" />
     <Compile Include="Models\ClinicModel.cs" />
     <Compile Include="Models\DiagnosisModel.cs" />

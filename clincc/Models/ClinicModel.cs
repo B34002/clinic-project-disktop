@@ -1,19 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
+using System.Linq;
+using clincc.ORM;
 
 namespace clincc.Models
 {
     /// <summary>
-    /// نموذج العيادة (جدول dbo.Clinics) — يتصل مباشرةً بقاعدة البيانات وينفذ استعلاماته
+    /// نموذج العيادة (جدول dbo.Clinics) — يستخدم الخيار (أ): Custom Mini-ORM (ClinicOrmContext)
     /// </summary>
+    [OrmTable("Clinics")]
     public class ClinicModel
     {
         private static string ConnStr =>
             ConfigurationManager.ConnectionStrings["ClinicDB"]?.ConnectionString
             ?? @"Data Source=.\SQLEXPRESS;Initial Catalog=ClinicDB;Integrated Security=True;MultipleActiveResultSets=True;TrustServerCertificate=True;";
 
+        [OrmKey]
         public int ClinicId { get; set; }
         public string ClinicName { get; set; }
         public string Specialization { get; set; }
@@ -21,27 +26,50 @@ namespace clincc.Models
         public string Phone { get; set; }
         public bool IsActive { get; set; } = true;
 
-        public static DataTable GetAll()
+        // خصائص عرض محسوبة (لا تُدرج في SQL INSERT)
+        [OrmIgnore]
+        public int DoctorsCount { get; set; }
+
+        [OrmIgnore]
+        public string StatusText => IsActive ? "نشطة" : "متوقفة";
+
+        /// <summary>جلب العيادات كقائمة كائنات List&lt;ClinicModel&gt; باستخدام Custom ORM + حساب عدد الأطباء بـ LINQ</summary>
+        public static List<ClinicModel> GetAllEntities()
         {
-            const string sql = @"
-                SELECT
-                    c.ClinicId,
-                    c.ClinicName,
-                    c.Specialization,
-                    ISNULL(c.RoomNumber, N'-') AS RoomNumber,
-                    ISNULL(c.Phone, N'-') AS Phone,
-                    CASE WHEN c.IsActive = 1 THEN N'نشطة' ELSE N'متوقفة' END AS StatusText,
-                    (SELECT COUNT(*) FROM dbo.Users u WHERE u.ClinicId = c.ClinicId AND u.Role = N'طبيب' AND u.IsActive = 1) AS DoctorsCount
-                FROM dbo.Clinics c
-                ORDER BY c.ClinicId DESC;";
-            var dt = new DataTable();
+            List<ClinicModel> clinics = ClinicOrmContext.GetAll<ClinicModel>("ClinicId DESC");
+
+            // حساب عدد الأطباء النشطين لكل عيادة عبر استعلام خفيف + LINQ
+            var doctorCounts = new Dictionary<int, int>();
+            const string sql = "SELECT ClinicId, COUNT(*) AS Cnt FROM dbo.Users WHERE Role = N'طبيب' AND IsActive = 1 AND ClinicId IS NOT NULL GROUP BY ClinicId;";
             using (var conn = new SqlConnection(ConnStr))
-            using (var da = new SqlDataAdapter(sql, conn))
+            using (var cmd = new SqlCommand(sql, conn))
             {
-                da.Fill(dt);
+                conn.Open();
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        doctorCounts[Convert.ToInt32(reader["ClinicId"])] = Convert.ToInt32(reader["Cnt"]);
+                    }
+                }
             }
-            return dt;
+
+            foreach (var c in clinics)
+            {
+                c.DoctorsCount = doctorCounts.ContainsKey(c.ClinicId) ? doctorCounts[c.ClinicId] : 0;
+            }
+            return clinics;
         }
+
+        /// <summary>إضافة عيادة جديدة عبر Custom ORM (Reflection + Parameterized NVARCHAR)</summary>
+        public int Create()
+        {
+            IsActive = true;
+            ClinicId = ClinicOrmContext.Insert(this);
+            return ClinicId;
+        }
+
+        // ---- دوال مساعدة تبقى لبقية واجهات الاستقبال والتقارير ----
 
         public static DataTable GetActiveLookup()
         {
@@ -53,25 +81,6 @@ namespace clincc.Models
                 da.Fill(dt);
             }
             return dt;
-        }
-
-        public int Create()
-        {
-            const string sql = @"
-                INSERT INTO dbo.Clinics (ClinicName, Specialization, RoomNumber, Phone)
-                OUTPUT INSERTED.ClinicId
-                VALUES (@Name, @Spec, @Room, @Phone);";
-            using (var conn = new SqlConnection(ConnStr))
-            using (var cmd = new SqlCommand(sql, conn))
-            {
-                cmd.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = (ClinicName ?? string.Empty).Trim();
-                cmd.Parameters.Add("@Spec", SqlDbType.NVarChar, 150).Value = (Specialization ?? string.Empty).Trim();
-                cmd.Parameters.Add("@Room", SqlDbType.NVarChar, 30).Value = (RoomNumber ?? string.Empty).Trim();
-                cmd.Parameters.Add("@Phone", SqlDbType.NVarChar, 30).Value = (Phone ?? string.Empty).Trim();
-                conn.Open();
-                ClinicId = Convert.ToInt32(cmd.ExecuteScalar());
-            }
-            return ClinicId;
         }
 
         public static DataRow GetDashboardSummary(DateTime fromDate, DateTime toDate)
